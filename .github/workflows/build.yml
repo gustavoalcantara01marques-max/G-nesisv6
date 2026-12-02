@@ -128,8 +128,23 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Conferir a chave fixa (app/genesis.jks)
+        run: keytool -list -keystore app/genesis.jks -storepass genesis-app-v8 -alias genesis
+
       - name: Testar tokenizador e compilar APK
-        run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+        run: |
+          set +e
+          gradle --no-daemon testReleaseUnitTest assembleRelease 2>&1 | tee gradle.log
+          st=${PIPESTATUS[0]}
+          if [ "$st" -ne 0 ]; then
+            # o erro aparece no topo da página do build (sem precisar abrir o log)
+            msg=$( { grep -E "^e: |error:|FAILED|Execution failed" gradle.log | head -25; \
+                     awk '/What went wrong/{f=1} f{print} /\* Try:/{f=0}' gradle.log | head -25; } \
+                   | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Erro do Gradle::$msg"
+            exit "$st"
+          fi
+          rm -f gradle.log
 
       - name: Conferir a assinatura fixa (atualizar por cima)
         run: |
