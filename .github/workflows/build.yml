@@ -24,14 +24,16 @@ jobs:
           if [ -f project.zip ]; then unzip -o -q project.zip -d . ; fi
           if [ ! -f settings.gradle.kts ]; then echo "settings.gradle.kts nao encontrado: envie o project.zip na raiz do repositorio"; exit 1; fi
 
-      - name: Testar o núcleo C++ (volume, reparo, qualidade, peças)
+      - name: Testar o núcleo C++ (volume, reparo, peças, refinar, textura, malha manifold)
         run: |
-          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp"
+          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/refine.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp"
           g++ -std=c++17 -O2 -pthread tests/native_test.cpp $SRC -o native_test
           ./native_test 96
           g++ -std=c++17 -O2 -pthread tests/segment_test.cpp $SRC -o segment_test
           ./segment_test 96
-          rm -f native_test segment_test render_test.ppm
+          g++ -std=c++17 -O2 -pthread tests/refine_test.cpp $SRC -o refine_test
+          ./refine_test 128
+          rm -f native_test segment_test refine_test render_test.ppm
 
       - name: Liberar espaço em disco e memória
         run: |
@@ -129,8 +131,19 @@ jobs:
       - name: Testar tokenizador e compilar APK
         run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
 
+      - name: Conferir a assinatura fixa (atualizar por cima)
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
+          "$SIGNER" verify --print-certs "$APK" | tee cert.txt
+          if ! grep -qi "87912d219c841f4ee94fb983388bd139ff28de15ca6760785bf2693ebdd19ab9" cert.txt; then
+            echo "ERRO: o APK não saiu com a chave fixa do Gênesis (app/genesis.jks). Não troque esse arquivo."
+            exit 1
+          fi
+          rm -f cert.txt
+
       - name: Renomear APK
-        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v6-build${{ github.run_number }}.apk"
+        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v8-build${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -140,13 +153,15 @@ jobs:
       - name: Publicar na aba Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v6-build-${{ github.run_number }}
-          name: Gênesis v6 (build ${{ github.run_number }})
+          tag_name: v8-build-${{ github.run_number }}
+          name: Gênesis v8 (build ${{ github.run_number }})
           body: |
-            Gênesis v6: HUD holográfico novo, animação de geração, modo holograma, visão explodida
-            com as peças separadas e nomeadas, pirâmide holográfica, vídeo do modelo girando e
-            escaneamento 3D por foto guiada. Mantém SF3D, IA do Groq, controle de qualidade e
-            geração em segundo plano.
+            Gênesis v8: assinatura fixa (a partir daqui cada versão atualiza por cima da anterior),
+            pesos carregados por mmap (menos RAM), projetos que reabrem e continuam o refino,
+            desfazer/refazer e comparar antes x depois, textura na visão explodida, malha sem arestas
+            não-manifold, fila contínua em segundo plano, pausar/continuar e retomar depois de fechar,
+            compartilhar GLB/OBJ/STL e APU/GPU (NNAPI) com proteção contra travamentos.
+            Para instalar a v8 a primeira vez, desinstale a versão antiga (a chave mudou).
             Baixe o arquivo .apk pelo celular e instale.
           files: app/build/outputs/apk/release/*.apk
           make_latest: true
