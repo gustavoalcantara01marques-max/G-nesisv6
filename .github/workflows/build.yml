@@ -24,15 +24,17 @@ jobs:
           if [ -f project.zip ]; then unzip -o -q project.zip -d . ; fi
           if [ ! -f settings.gradle.kts ]; then echo "settings.gradle.kts nao encontrado: envie o project.zip na raiz do repositorio"; exit 1; fi
 
-      - name: Testar o núcleo C++ (volume, reparo, peças, refinar, textura, malha manifold)
+      - name: Testar o núcleo C++ (volume, reparo, peças, refinar, textura, malha manifold, ferramentas v9)
         run: |
-          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/refine.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp"
+          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/refine.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp app/src/main/cpp/tools.cpp"
           g++ -std=c++17 -O2 -pthread tests/native_test.cpp $SRC -o native_test
           ./native_test 96
           g++ -std=c++17 -O2 -pthread tests/segment_test.cpp $SRC -o segment_test
           ./segment_test 96
           g++ -std=c++17 -O2 -pthread tests/refine_test.cpp $SRC -o refine_test
           ./refine_test 128
+          g++ -std=c++17 -O2 -pthread tests/tools_test.cpp $SRC -o tools_test
+          ./tools_test
           rm -f native_test segment_test refine_test render_test.ppm
 
       - name: Liberar espaço em disco e memória
@@ -158,7 +160,7 @@ jobs:
           rm -f cert.txt
 
       - name: Renomear APK
-        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v8-build${{ github.run_number }}.apk"
+        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v9-build${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -168,15 +170,15 @@ jobs:
       - name: Publicar na aba Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v8-build-${{ github.run_number }}
-          name: Gênesis v8 (build ${{ github.run_number }})
+          tag_name: v9-build-${{ github.run_number }}
+          name: Gênesis v9 (build ${{ github.run_number }})
           body: |
-            Gênesis v8: assinatura fixa (a partir daqui cada versão atualiza por cima da anterior),
-            pesos carregados por mmap (menos RAM), projetos que reabrem e continuam o refino,
-            desfazer/refazer e comparar antes x depois, textura na visão explodida, malha sem arestas
-            não-manifold, fila contínua em segundo plano, pausar/continuar e retomar depois de fechar,
-            compartilhar GLB/OBJ/STL e APU/GPU (NNAPI) com proteção contra travamentos.
-            Para instalar a v8 a primeira vez, desinstale a versão antiga (a chave mudou).
+            Gênesis v9: vigia contra travamento no encoder (tenta de novo mais leve), menos RAM, grade
+            adaptativa (~5x menos cálculo), prévia rápida, ONNX Runtime 1.22, cache de imagens, editar
+            conversando, crítica da IA com visão, textura projetada da imagem, inspetor de qualidade,
+            reparo STL, otimizador (leve/equilibrado/extremo), modo impressão 3D (suspensos, espessura,
+            escala em mm, dividir para a mesa com pinos), analisador da imagem, supervisor, modos de
+            operação, glTF e interface em 5 abas. Atualiza por cima da v8.
             Baixe o arquivo .apk pelo celular e instale.
           files: app/build/outputs/apk/release/*.apk
           make_latest: true
