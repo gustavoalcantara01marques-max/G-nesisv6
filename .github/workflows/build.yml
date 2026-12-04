@@ -26,14 +26,16 @@ jobs:
 
       - name: Testar o núcleo C++ (volume, reparo, peças, refinar, textura, malha manifold)
         run: |
-          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/refine.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp"
+          SRC="app/src/main/cpp/volume.cpp app/src/main/cpp/segment.cpp app/src/main/cpp/refine.cpp app/src/main/cpp/render.cpp app/src/main/cpp/surfacenets.cpp app/src/main/cpp/meshclean.cpp app/src/main/cpp/meshtools.cpp"
           g++ -std=c++17 -O2 -pthread tests/native_test.cpp $SRC -o native_test
           ./native_test 96
           g++ -std=c++17 -O2 -pthread tests/segment_test.cpp $SRC -o segment_test
           ./segment_test 96
           g++ -std=c++17 -O2 -pthread tests/refine_test.cpp $SRC -o refine_test
           ./refine_test 128
-          rm -f native_test segment_test refine_test render_test.ppm
+          g++ -std=c++17 -O2 -pthread -Iapp/src/main/cpp tests/meshtools_test.cpp $SRC -o meshtools_test
+          ./meshtools_test
+          rm -f native_test segment_test refine_test meshtools_test render_test.ppm
 
       - name: Liberar espaço em disco e memória
         run: |
@@ -46,44 +48,11 @@ jobs:
         with:
           python-version: "3.10"
 
-      # ───────────── SF3D: imagem → 3D (encoder baixado pelo app, decoder dentro do APK) ─────────────
-      - name: Converter SF3D (FP32, FP16, INT8, INT4) e publicar em modelos-sf3d-v1
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      # v10: o SF3D roda na nuvem (Space oficial do Hugging Face); o APK só leva a remoção de fundo
+      - name: Colocar a remoção de fundo (U²-Net) no APK
         run: |
-          if gh release view "$SF3D_RELEASE" >/dev/null 2>&1; then
-            echo "SF3D já publicado, pulando a conversão"
-          else
-            if [ -z "$HF_TOKEN" ]; then
-              echo "::error::Falta o segredo HF_TOKEN. Aceite a licença em huggingface.co/stabilityai/stable-fast-3d, crie um token de leitura e salve em Settings > Secrets and variables > Actions > New repository secret (nome HF_TOKEN)."
-              exit 1
-            fi
-            python -m venv sf3denv
-            . sf3denv/bin/activate
-            pip install --upgrade pip setuptools wheel flit_core
-            pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch==2.4.1 torchvision==0.19.1
-            pip install filelock typing_extensions sympy==1.13.1 networkx jinja2 fsspec
-            pip install -r tools/requirements-sf3d.txt
-            git clone --depth 1 https://github.com/Stability-AI/stable-fast-3d.git sf3d_src
-            python tools/export_sf3d.py --sf3d sf3d_src --out sf3d_release --apk sf3d_apk --work sf3d_work
-            deactivate
-            cp sf3d_apk/decoder.onnx sf3d_release/
-            ls -lh sf3d_release
-            gh release create "$SF3D_RELEASE" sf3d_release/* --title "Modelos SF3D (imagem → 3D)" \
-              --notes "Baixados pelo app Gênesis (só a precisão escolhida). Stable Fast 3D, Stability AI Community License. Não apague."
-            rm -rf sf3denv sf3d_src sf3d_work sf3d_release sf3d_apk ~/.cache/huggingface ~/.cache/pip
-          fi
-
-      - name: Colocar decoder do SF3D e remoção de fundo no APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p app/src/main/assets/sf3d
-          gh release download "$SF3D_RELEASE" --dir app/src/main/assets/sf3d --clobber \
-            --pattern decoder.onnx --pattern sf3d_manifest.txt
+          mkdir -p app/src/main/assets
           curl -L --fail -o app/src/main/assets/u2netp.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx || echo "AVISO: u2netp indisponivel"
-          cat app/src/main/assets/sf3d/sf3d_manifest.txt
           ls -lhR app/src/main/assets
 
       # ───────────── SDXS: texto → imagem (baixado pelo app) ─────────────
@@ -158,7 +127,7 @@ jobs:
           rm -f cert.txt
 
       - name: Renomear APK
-        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v8.1-nuvem-build${{ github.run_number }}.apk"
+        run: mv app/build/outputs/apk/release/*.apk "app/build/outputs/apk/release/Genesis-v10-build${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -168,12 +137,12 @@ jobs:
       - name: Publicar na aba Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v8.1-nuvem-build-${{ github.run_number }}
-          name: Gênesis v8.1 Nuvem (build ${{ github.run_number }})
+          tag_name: v10-build-${{ github.run_number }}
+          name: Gênesis v10 (build ${{ github.run_number }})
           body: |
-            Gênesis v8.1 Nuvem (feita sobre a v8): o 3D pode ser gerado na nuvem, no SF3D oficial da
-            Stability no Hugging Face (GPU L4, grátis). Ligue em Nuvem > "Gerar o 3D na nuvem".
-            Se a nuvem falhar, gera no celular como antes. Instala por cima da v8 e da v9 (mesma chave).
-            Baixe o arquivo .apk pelo celular e instale.
+            Gênesis v10: todo o 3D no SF3D oficial na nuvem (com muitas opções), voxelização por distância
+            (sem degraus), edição que mantém a textura, suavização que preserva quinas, visão explodida com
+            número de peças, modo de corte, tamanho mínimo e juntar/dividir à mão, e hologramas recriados com IA.
+            Instala por cima das versões anteriores (mesma chave). Baixe o arquivo .apk pelo celular e instale.
           files: app/build/outputs/apk/release/*.apk
           make_latest: true
